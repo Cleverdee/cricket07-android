@@ -202,7 +202,7 @@ final class Mods {
         for (String s : files) {
             String t = match(s, gameFiles);
             if (t == null && base != null && s.startsWith(base)) t = s.substring(base.length());
-            String why = t == null ? "not a game file" : refused(t);
+            String why = t == null ? s.toLowerCase(Locale.US).endsWith(".ros") ? "a roster: add it on the Rosters screen" : "not a game file" : refused(t);
             if (why == null && target.containsValue(t)) why = "twice in the mod";
             if (why == null && (t.toLowerCase(Locale.US).endsWith(".gob") || t.toLowerCase(Locale.US).endsWith(".big")))
                 why = checkArchive(new File(staged, s));
@@ -284,7 +284,7 @@ final class Mods {
         return out;
     }
 
-    private static Map<String, String> readMap(File f) {
+    static Map<String, String> readMap(File f) {
         Map<String, String> m = new LinkedHashMap<>();
         for (String l : readLines(f)) { int i = l.lastIndexOf('|'); if (i > 0) m.put(l.substring(0, i), l.substring(i + 1)); }
         return m;

@@ -68,8 +68,8 @@ public class MenuActivity extends Activity {
         super.onCreate(savedInstanceState);
         mDp = getResources().getDisplayMetrics().density;
         mRoot = Ui.page(this);
-        /* mods were in and the game never reached its menu: offer to take them out */
-        boolean modTrouble = Mods.launching(this).delete() && Mods.anyApplied(this);
+        /* mods or a roster were in and the game never reached its menu: offer to take them out */
+        boolean modTrouble = Mods.launching(this).delete() && (Mods.anyApplied(this) || Rosters.current(this) != null);
         Runnable next = modTrouble ? this::showModTrouble : this::showMain;
         File crash = new File(getExternalFilesDir(null), "crash.txt");
         if (crash.isFile()) showCrash(crash, next);
@@ -141,15 +141,22 @@ public class MenuActivity extends Activity {
         mStop = true;
         Ui.clear(mRoot);
         Ui.heading(mRoot, "The game didn't start");
-        text("Last time it closed before reaching the menu, with mods switched on. A mod may not suit this version "
-           + "of the game.", 15, Ui.SOFT);
-        button("Switch mods off", v -> {
-            java.util.List<Mods.Mod> mods = Mods.list(this);
-            for (Mods.Mod m : mods) m.on = false;
-            try { Mods.save(this, mods); Mods.sync(this, true); } catch (IOException e) { /* shown on the Mods screen */ }
+        boolean mods = Mods.anyApplied(this);
+        String now = Rosters.current(this), roster = now == null ? null : Rosters.title(this, now);
+        text("Last time it closed before reaching the menu, with "
+           + (mods ? "mods switched on" + (roster != null ? " and the roster " + roster : "") : "the roster " + roster)
+           + ". It may not suit this version of the game.", 15, Ui.SOFT);
+        if (roster != null) button("Use the original roster", v -> {
+            try { Rosters.choose(this, null); } catch (IOException e) { /* shown on the Rosters screen */ }
+            if (mods) showModTrouble(); else showMain();
+        });
+        if (mods) button("Switch mods off", v -> {
+            java.util.List<Mods.Mod> all = Mods.list(this);
+            for (Mods.Mod m : all) m.on = false;
+            try { Mods.save(this, all); Mods.sync(this, true); } catch (IOException e) { /* shown on the Mods screen */ }
             showMain();
         });
-        button("Keep them", v -> showMain());
+        button("Carry on as it is", v -> showMain());
     }
 
     private void showMain() {
@@ -160,6 +167,7 @@ public class MenuActivity extends Activity {
         button("Host a match", v -> showHost());
         button("Join a match", v -> showJoin());
         button("Mods", v -> { startActivity(new Intent(this, ModsActivity.class)); finish(); });
+        button("Rosters", v -> { startActivity(new Intent(this, RostersActivity.class)); finish(); });
         Ui.MenuButton res = Ui.button(mRoot, "Resolution", true, null);   /* tap to cycle the presets */
         res.setNote(GameActivity.resolutionName(this));
         res.setOnClickListener(v -> { GameActivity.nextResolution(this); res.setNote(GameActivity.resolutionName(this)); });
@@ -438,10 +446,11 @@ public class MenuActivity extends Activity {
 
     /* ------------------------------------------------------------------ starting */
 
-    /* The game code and the game's data: lockstep needs identical copies. Three parts, so a mismatch can say which:
+    /* The game code and the game's data: lockstep needs identical copies. Four parts, so a mismatch can say which:
        the app (version and library), cricket07.exe, and every file in Data/ (path and size: a roster or kit mod changes
        them). Files the game never reads (Thumbs.db, desktop.ini, macOS ._ files, picked up when the files were copied
-       on a PC or Mac) don't count: two copies of the same game used to look different because of them. */
+       on a PC or Mac) don't count: two copies of the same game used to look different because of them. Last, the
+       roster in use (Rosters), by content (0: the game's own); launch() gives it to the match. */
     private String buildId() {
         File game = new File(getExternalFilesDir(null), "game");
         CRC32 app = new CRC32();
@@ -457,7 +466,15 @@ public class MenuActivity extends Activity {
         Collections.sort(list);
         CRC32 dat = new CRC32();
         for (String x : list) dat.update(x.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        return Long.toHexString(app.getValue()) + "." + Long.toHexString(exe.getValue()) + "." + Long.toHexString(dat.getValue());
+        return Long.toHexString(app.getValue()) + "." + Long.toHexString(exe.getValue()) + "." + Long.toHexString(dat.getValue())
+             + "." + rosterId(Rosters.forMultiplayer(this));
+    }
+
+    private static String rosterId(File roster) {
+        if (roster == null) return "0";
+        CRC32 crc = new CRC32();
+        crcFile(crc, roster);
+        return Long.toHexString(crc.getValue());
     }
 
     private static void crcFile(CRC32 crc, File f) {
@@ -471,8 +488,9 @@ public class MenuActivity extends Activity {
     static String mismatch(String mine, String theirs) {
         if (mine.equals(theirs)) return null;
         String[] a = mine.split("\\."), b = theirs.split("\\.");
-        if (b.length != 3 || !a[0].equals(b[0])) return "the two phones have different app versions. Update both (Check for updates).";
+        if (b.length != 4 || !a[0].equals(b[0])) return "the two phones have different app versions. Update both (Check for updates).";
         if (!a[1].equals(b[1])) return "the game files are from different versions of Cricket 07 (cricket07.exe differs). Import the same copy on both phones.";
+        if (a[2].equals(b[2])) return "the two phones use different rosters. Pick the same one on both (Rosters), or the original roster on both.";
         return "the game's Data files differ. Turn off mods on both phones (or use the same ones), or import the same copy of the game on both.";
     }
 
@@ -499,6 +517,14 @@ public class MenuActivity extends Activity {
         deleteTree(user);
         user.mkdirs();
         copy(new File(ext, "userdata/gpu_pipelines.bin"), new File(user, "gpu_pipelines.bin"));   /* only graphics: fewer hitches */
+        File roster = Rosters.forMultiplayer(this);
+        if (roster != null) {
+            try { Rosters.copyTo(roster, user); }
+            catch (IOException e) {   /* never start without it: the other phone has it, and the match would drift apart */
+                runOnUiThread(() -> { showMain(); text("Couldn't start the match: " + e.getMessage(), 14, Ui.SOFT); });
+                return;
+            }
+        }
         try {
             Os.setenv("RC_DETERMINISTIC", "1", true);
             Os.setenv("RC_NETPLAY", "1", true);

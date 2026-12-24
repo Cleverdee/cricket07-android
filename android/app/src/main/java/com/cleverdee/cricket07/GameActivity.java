@@ -61,6 +61,12 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         });
         try { android.system.Os.setenv("RC_RENDER_HEIGHT", String.valueOf(resolution(this)), true); }
         catch (android.system.ErrnoException e) { /* the default then */ }
+        /* the roster to start with (Rosters); multiplayer has its own saves folder with only that one in it */
+        String roster = System.getenv("RC_NETPLAY") != null ? null : Rosters.forStart(this);
+        try {
+            if (roster == null) android.system.Os.unsetenv("RC_ROSTER");
+            else android.system.Os.setenv("RC_ROSTER", roster, true);
+        } catch (android.system.ErrnoException e) { /* the game picks one itself then */ }
         super.onCreate(savedInstanceState);
         sRunning = true;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -75,9 +81,9 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
             mWifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "cricket07");
             mWifiLock.acquire();
         }
-        /* with mods in, note that the game is starting; reachedMenu() clears it. Still there next time: the start
-           screen offers to switch the mods off (MenuActivity). */
-        if (Mods.anyApplied(this)) {
+        /* with mods or a roster in, note that the game is starting; reachedMenu() clears it. Still there next time: the
+           start screen offers to go without them (MenuActivity). */
+        if (Mods.anyApplied(this) || Rosters.current(this) != null) {
             try { Mods.write(Mods.launching(this), "1"); } catch (java.io.IOException e) { /* no guard then */ }
         }
         if (mLayout == null) return;   /* SDL showed an error (e.g. missing libraries) */

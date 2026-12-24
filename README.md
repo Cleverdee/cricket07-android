@@ -36,6 +36,15 @@ change the same file, the one added last wins. The app won't let a mod replace `
 complete before using them, and offers to switch mods off if the game doesn't reach its menu. For multiplayer both
 phones need the same mods.
 
+## Rosters
+
+**Rosters** on the start screen adds Cricket 07 roster files (`.ros`, the kind the game saves itself and players share,
+or a .zip with some in it): squads, players, abilities and career stats. Pick the one the game should start with, or
+**Original roster** to go back. Rosters you save in the game are listed too, and the others stay in the game's own Load
+Roster menu, under a name of up to 7 letters (the game skips longer ones). A file that is damaged, cut off or from another game is refused, and so is one with a squad the game
+couldn't load; adding a roster never replaces one you have. Rosters don't change kits or faces: those need a mod. For
+multiplayer both phones need the same roster in use; the app compares them and says so if they differ.
+
 ## Or build it yourself
 
 You need Windows 10 or 11, [Python 3](https://www.python.org/downloads/) ("Add python.exe to PATH" ticked), about

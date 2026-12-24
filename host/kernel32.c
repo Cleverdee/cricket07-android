@@ -903,10 +903,24 @@ W(RemoveDirectoryA) {
 
 typedef struct { char dir[1024]; char pattern[256]; DIR *d; } FindState;
 
+/* RC_ROSTER: the roster the game starts with, "<name>.ros", or empty for its own. At startup the game loads the last
+ * *.ros written; that one search is shown only the chosen one. Its Load Roster menu still lists them all. */
+static int hidden_roster(const char *name) {
+#ifdef PROFILE_BOOT_ROSTER
+    const char *want = getenv("RC_ROSTER");
+    size_t n = strlen(name);
+    return want && n > 4 && !strcasecmp(name + n - 4, ".ros") && PROFILE_BOOT_ROSTER && strcmp(name, want);
+#else
+    (void)name;
+    return 0;
+#endif
+}
+
 static int find_next(FindState *fs, uint32_t out) {
     struct dirent *e;
     while (fs->d && (e = readdir(fs->d))) {
         if (fnmatch(fs->pattern, e->d_name, FNM_CASEFOLD)) continue;
+        if (hidden_roster(e->d_name)) continue;
         char full[1300];
         snprintf(full, sizeof full, "%s/%s", fs->dir, e->d_name);
         struct stat st;

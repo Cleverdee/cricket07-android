@@ -57,6 +57,11 @@
             android:label="@string/app_name"
             android:screenOrientation="sensorLandscape" />
         <activity
+            android:name=".RostersActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:screenOrientation="sensorLandscape" />
+        <activity
             android:name=".GameActivity"
             android:exported="false"
             android:label="@string/app_name"

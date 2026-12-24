@@ -12,4 +12,8 @@
 #define PROFILE_REGISTRY \
     { "SOFTWARE\\EA SPORTS\\Cricket 07", "Install Dir", 1, PROFILE_GUEST_ROOT, 0 },
 
+/* True while the game looks for the roster to load at startup (BootupLoadRosterDriver, FUN_004d5c10, sets this state
+ * to 9 and BootupLoadRosterEnd clears it): see RC_ROSTER in host/kernel32.c. */
+#define PROFILE_BOOT_ROSTER (R32(0x0099eb60u) == 9)
+
 #endif
