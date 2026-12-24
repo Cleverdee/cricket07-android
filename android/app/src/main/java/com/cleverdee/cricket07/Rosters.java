@@ -114,9 +114,9 @@ final class Rosters {
     /* ------------------------------------------------------------------ adding and removing */
 
     /* Checks a roster and stores it under a free short name made from the wanted one; returns the short name. */
-    static String add(Context c, byte[] b, String wanted) throws IOException, IllegalArgumentException {
+    static String add(Context c, byte[] b, String wanted, List<String> notes) throws IOException, IllegalArgumentException {
         String why = check(b);
-        if (why == null) why = checkSquads(b);
+        if (why == null) why = prepare(b, notes);
         if (why != null) throw new IllegalArgumentException(wanted + " " + why);
         String title = wanted.replaceAll("(?i)\\.ros$", "").replaceAll("[^A-Za-z0-9 _()-]", " ").replaceAll(" +", " ").trim();
         if (title.length() > MAX_TITLE) title = title.substring(0, MAX_TITLE).trim();
@@ -183,38 +183,63 @@ final class Rosters {
         return java.util.Arrays.copyOf(b, n);
     }
 
-    /* The game's own tests (size, "MC02", three checksums). Returns why not, to follow the file's name, or null. */
+    /* The game's own tests: size, "MC02" and the header's checksum. It works out the data's checksum too but then
+       ignores a wrong one (FUN_006e077d), and players' roster editors don't update it, so that alone is no reason to
+       refuse a file: see prepare. Returns why not, to follow the file's name, or null. */
     static String check(byte[] b) {
         if (b.length < HEAD || le32(b, 0) != MAGIC) return "isn't a Cricket 07 roster.";
         if (b.length < SIZE && le32(b, 4) == SIZE) return "is cut off (an incomplete download?).";
         if (b.length != SIZE || le32(b, 4) != SIZE || le32(b, 8) != 0 || le32(b, 12) != PAYLOAD)
             return "isn't a Cricket 07 roster (it's another kind of save, or from another game).";
-        if (le32(b, 24) != crc(b, 0, 24) || le32(b, 20) != crc(b, HEAD, PAYLOAD)) return "is damaged: its checksum is wrong.";
+        if (le32(b, 24) != crc(b, 0, 24)) return "is damaged: its header is wrong.";
         return null;
     }
 
-    /* A whole file can still hold a database the game can't play with: a squad naming a player who isn't in the
-       roster doesn't load. (The same player twice in a squad is fine.) */
-    static String checkSquads(byte[] b) {
+    /* For a roster that passed check(): mends what can be mended and adds to notes what the player should know. Returns
+       why it can't be used, or null.
+       - Names have room for 15 letters; a longer one runs on into the player's stats, so it's cut to 15.
+       - A squad naming a player who isn't in the roster, or with too few to field, can crash the game when that team
+         is picked. The other teams are fine, so that's a warning, unless the data's checksum is wrong too: then the
+         file is damaged rather than edited. (The same player twice in a squad is fine.) */
+    static String prepare(byte[] b, List<String> notes) {
+        boolean sum = le32(b, 20) == crc(b, HEAD, PAYLOAD);
         Set<Integer> ids = new HashSet<>();
+        List<Integer> cut = new ArrayList<>();
         for (int k = 0; k < PLAYERS; k++) {
-            int o = AT_PLAYERS + k * PLAYER, id = le16(b, o);
+            int o = AT_PLAYERS + k * PLAYER, id = le16(b, o), e = 4;
             if (id == 0) continue;
             ids.add(id);
-            int e = 4;
             while (e < 20 && b[o + e] != 0) e++;
-            if (e == 20) return "has a player whose name is broken, which would crash the game.";
+            if (e == 20) cut.add(o + 19);
         }
+        List<String> broken = new ArrayList<>();
         for (int t = 0; t < TEAMS; t++) {
             int n = 0;
+            boolean missing = false;
             for (int i = 0; i < SQUAD; i++) {
                 int id = le16(b, HEAD + t * TEAM + i * 2);
                 if (id == 0) continue;
-                if (!ids.contains(id)) return "is broken: " + teamName(b, t) + " has a player who isn't in the roster.";
                 n++;
+                missing |= !ids.contains(id);
             }
-            if (t < TEAMS - 4 && n < 11) return "is broken: " + teamName(b, t) + " has fewer than 11 players.";   /* the last 4 are the player's own */
+            if (missing || t < TEAMS - 4 && n < 11) broken.add(teamName(b, t));   /* the last 4 are the player's own */
         }
+        if (!broken.isEmpty() && !sum) return "is damaged: its squads don't make sense and its checksum is wrong.";
+        if (broken.size() > TEAMS / 2) return "is broken: most of its squads have missing players.";
+        if (!broken.isEmpty())
+            notes.add("Missing players in " + String.join(", ", broken.subList(0, Math.min(4, broken.size())))
+                      + (broken.size() > 4 ? " and " + (broken.size() - 4) + " more" : "") + ": the game may close if you pick "
+                      + (broken.size() == 1 ? "that team." : "those teams."));
+        if (!sum) notes.add("Its checksum doesn't match. That's normal for an edited roster, but if players look wrong in the "
+                            + "game, download it again.");
+        for (int o : cut) b[o] = 0;
+        if (!sum || !cut.isEmpty()) {
+            le32(b, 20, crc(b, HEAD, PAYLOAD));
+            le32(b, 24, crc(b, 0, 24));
+        }
+        if (!cut.isEmpty())
+            notes.add(cut.size() == 1 ? "One player's name was too long for the game and was shortened."
+                                      : cut.size() + " players' names were too long for the game and were shortened.");
         return null;
     }
 
@@ -262,5 +287,6 @@ final class Rosters {
     }
 
     private static int le16(byte[] b, int o) { return b[o] & 255 | (b[o + 1] & 255) << 8; }
+    private static void le32(byte[] b, int o, int v) { for (int i = 0; i < 4; i++) b[o + i] = (byte) (v >>> 8 * i); }
     private static int le32(byte[] b, int o) { return le16(b, o) | le16(b, o + 2) << 16; }
 }

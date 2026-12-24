@@ -128,7 +128,7 @@ public class RostersActivity extends Activity {
             throw new IllegalArgumentException("That's a " + lower.substring(lower.lastIndexOf('.')) + " file: unpack it first, then add the .ros file in it.");
         if (lower.endsWith(".gob") || lower.endsWith(".big"))
             throw new IllegalArgumentException(name + " is a game file, not a roster: add it on the Mods screen.");
-        List<String> added = new ArrayList<>(), refused = new ArrayList<>();
+        List<String> added = new ArrayList<>(), refused = new ArrayList<>(), notes = new ArrayList<>();
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) throw new IOException("can't open " + name);
             if (lower.endsWith(".zip")) {
@@ -136,14 +136,14 @@ public class RostersActivity extends Activity {
                     for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                         String p = e.getName().replace('\\', '/'), n = p.substring(p.lastIndexOf('/') + 1);
                         if (e.isDirectory() || n.startsWith("._") || !n.toLowerCase(Locale.US).endsWith(".ros")) continue;
-                        try { added.add(Rosters.add(this, Rosters.read(z), n)); }
+                        try { added.add(Rosters.add(this, Rosters.read(z), n, notes)); }
                         catch (IllegalArgumentException x) { refused.add(x.getMessage()); }
                     }
                 }
                 if (added.isEmpty() && refused.isEmpty())
                     throw new IllegalArgumentException("There's no roster file (.ros) in " + name + ". If it has game files such as "
                                                        + "data.gob, add it on the Mods screen.");
-            } else added.add(Rosters.add(this, Rosters.read(in), name));
+            } else added.add(Rosters.add(this, Rosters.read(in), name, notes));
         }
         StringBuilder no = new StringBuilder();
         for (String r : refused) no.append('\n').append(r);
@@ -158,6 +158,7 @@ public class RostersActivity extends Activity {
             for (int i = 1; i < added.size(); i++) s.append(i > 1 ? ", " : "").append(Rosters.title(this, added.get(i)));
             s.append('.');
         }
+        for (String n : notes) s.append('\n').append(n);
         if (no.length() > 0) s.append("\nLeft out:").append(no);
         if (Mods.anyApplied(this)) s.append("\nMods are on too: where a mod changes the squads, this roster's are used.");
         return s.toString();
